@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>全国高考录取数据可视化大屏</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/js/china.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts-gl@2/dist/echarts-gl.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: #060f1c; color: #fff; font-family: 'Microsoft YaHei', sans-serif; overflow: hidden;
+      background-image: radial-gradient(circle at 50% 50%, #0b2039 0%, #060f1c 100%);
+    }
+
+    /* 顶部标题与 KPI 栏 */
+    .top-header {
+      height: 70px; width: 100%; display: flex; justify-content: space-between; align-items: center;
+      padding: 0 30px; position: relative;
+    }
+    .header-center { position: absolute; left: 50%; transform: translateX(-50%); }
+    .header-center h1 {
+      margin: 0; font-size: 28px; letter-spacing: 4px; font-weight: bold;
+      background: linear-gradient(to bottom, #ffffff, #00d2ff);
+      -webkit-background-clip: text; color: transparent;
+      text-shadow: 0 0 10px rgba(0, 210, 255, 0.5);
+    }
+
+    /* 顶部 KPI 数据条 */
+    .top-kpi-bar { display: flex; gap: 30px; align-items: center; justify-content: flex-end; width: 50%; }
+    .kpi-item { display: flex; flex-direction: column; align-items: flex-end; }
+    .kpi-item .num { font-size: 22px; color: #00d2ff; font-weight: bold; font-family: 'Arial'; text-shadow: 0 0 10px rgba(0, 210, 255, 0.6); }
+    .kpi-item .label { font-size: 12px; color: #8899a6; margin-top: 2px; }
+
+    /* 年份选择器 */
+    .year-selector select {
+      padding: 6px 15px; font-size: 14px; border-radius: 15px;
+      background: #0b1a2a; border: 1px solid #00d2ff; color: #00d2ff; outline: none; cursor: pointer;
+    }
+
+    /* 布局 */
+    .main-container { display: flex; height: calc(100vh - 70px); padding: 10px 20px 20px 20px; gap: 15px; }
+    .left-col, .right-col { flex: 0 0 22%; display: flex; flex-direction: column; gap: 15px; }
+    .center-col { flex: 1; display: flex; flex-direction: column; position: relative; }
+
+    .card { background: rgba(11, 26, 42, 0.6); border: 1px solid rgba(0, 210, 255, 0.2); border-radius: 8px; padding: 10px; position: relative; flex: 1; box-shadow: inset 0 0 15px rgba(0, 210, 255, 0.1); }
+    .card::before, .card::after { content: ''; position: absolute; width: 10px; height: 10px; border: 2px solid #00d2ff; transition: all 0.3s; }
+    .card::before { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+    .card::after { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+
+    .card-title { font-size: 15px; color: #fff; font-weight: bold; margin: 0 0 10px 10px; display: flex; align-items: center; z-index: 10; position: relative;}
+    .card-title::before { content: ''; display: inline-block; width: 4px; height: 16px; background: #00d2ff; margin-right: 8px; border-radius: 2px; }
+
+    .center-map-card { flex: 1; background: rgba(11, 26, 42, 0.4); border: 1px solid rgba(0, 210, 255, 0.1); border-radius: 8px; position: relative; padding: 10px; }
+    #map-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+    .map-toggle-btn {
+      position: absolute; top: 15px; right: 15px; z-index: 100;
+      background: rgba(0, 210, 255, 0.1); border: 1px solid #00d2ff;
+      color: #00d2ff; padding: 4px 12px; border-radius: 4px; cursor: pointer;
+      font-size: 12px; transition: all 0.3s;
+    }
+    .map-toggle-btn:hover { background: #00d2ff; color: #060f1c; box-shadow: 0 0 10px #00d2ff; }
+
+    .chart-box { width: 100%; height: calc(100% - 30px); }
+  </style>
+</head>
+<body>
+  <div class="top-header">
+    <div style="width: 25%;"></div> <!-- 占位保证标题居中 -->
+    <div class="header-center">
+      <h1>全国高考录取数据可视化大屏</h1>
+    </div>
+
+    <!-- 这里的 id 名字保持不变，由后端提供或前端动态计算 -->
+    <div class="top-kpi-bar">
+      <div class="kpi-item"><span class="num" id="kpi-schools">--</span><span class="label">院校总数</span></div>
+      <div class="kpi-item"><span class="num" id="kpi-min">--</span><span class="label">最低分均值</span></div>
+      <div class="kpi-item"><span class="num" id="kpi-avg">--</span><span class="label">平均分均值</span></div>
+      <div class="kpi-item"><span class="num" id="kpi-provinces">--</span><span class="label">招生省份数</span></div>
+
+      <div class="year-selector">
+        <select id="yearSelect">
+            <option value="2020">2020年</option><option value="2019">2019年</option><option value="2018">2018年</option><option value="2017">2017年</option><option value="2016">2016年</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="main-container">
+    <!-- 左侧三图 -->
+    <div class="left-col">
+      <div class="card"><div class="card-title">历年分数与院校数</div><div id="trend" class="chart-box"></div></div>
+      <div class="card"><div class="card-title">各城市招生院校占比</div><div id="city-pie" class="chart-box"></div></div>
+      <div class="card"><div class="card-title">分数分布区间</div><div id="scatter" class="chart-box"></div></div>
+    </div>
+
+    <!-- 中间大图 -->
+    <div class="center-col">
+      <div class="center-map-card">
+        <div class="card-title" style="position:absolute; top: 10px; left: 10px; z-index: 10;">全国招生院校分布热力</div>
+        <button id="toggleMapBtn" class="map-toggle-btn">切换 2D 视图</button>
+        <div id="map-container"></div>
+      </div>
+    </div>
+
+    <!-- 右侧三图 -->
+    <div class="right-col">
+      <div class="card"><div class="card-title">各省录取分数段热力分布</div><div id="province-heatmap" class="chart-box"></div></div>
+      <div class="card"><div class="card-title">院校最低分排行 Top 10</div><div id="top-schools-bar" class="chart-box"></div></div>
+      <div class="card"><div class="card-title">各省招生院校数量</div><div id="province-column" class="chart-box"></div></div>
+    </div>
+  </div>
+
+  <script>
+    const axisStyle = {
+      axisTick: { show: false },
+      axisLine: { show: true, lineStyle: { color: '#1c3b5a' } },
+      axisLabel: { color: '#8899a6', fontSize: 11 },
+      splitLine: { show: true, lineStyle: { color: 'rgba(28, 59, 90, 0.6)', type: 'dashed' } }
+    };
+    const linearGradient = (c1, c2) => new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]);
+    const linearGradientH = (c1, c2) => new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]);
+
+    const trendChart = echarts.init(document.getElementById('trend'));
+    const cityPieChart = echarts.init(document.getElementById('city-pie'));
+    const scatterChart = echarts.init(document.getElementById('scatter'));
+    const heatmapChart = echarts.init(document.getElementById('province-heatmap'));
+    const topSchoolsBarChart = echarts.init(document.getElementById('top-schools-bar'));
+    const provinceColumnChart = echarts.init(document.getElementById('province-column'));
+    const mapChart = echarts.init(document.getElementById('map-container'));
+
+    let currentMapData = [];
+    let is3D = true;
+
+    const geoCoordMap = {
+      '北京': [116.40, 39.90], '天津': [117.20, 39.12], '河北': [114.50, 38.04], '山西': [112.54, 37.87],
+      '内蒙古': [111.67, 40.81], '辽宁': [123.42, 41.80], '吉林': [125.32, 43.88], '黑龙江': [126.64, 45.75],
+      '上海': [121.47, 31.23], '江苏': [118.78, 32.06], '浙江': [120.15, 30.28], '安徽': [117.28, 31.86],
+      '福建': [119.30, 26.07], '江西': [115.89, 28.68], '山东': [117.00, 36.65], '河南': [113.62, 34.75],
+      '湖北': [114.30, 30.59], '湖南': [112.98, 28.19], '广东': [113.26, 23.12], '广西': [108.32, 22.82],
+      '海南': [110.35, 20.02], '重庆': [106.55, 29.56], '四川': [104.06, 30.67], '贵州': [106.71, 26.57],
+      '云南': [102.71, 25.04], '西藏': [91.11, 29.97], '陕西': [108.94, 34.34], '甘肃': [103.82, 36.05],
+      '青海': [101.77, 36.62], '宁夏': [106.27, 38.46], '新疆': [87.61, 43.79], '台湾': [121.50, 25.03]
+    };
+    const YUNNAN_COORD = [102.71, 25.04];
+
+    function render3DMap(data) {
+      mapChart.clear();
+      mapChart.setOption({
+        tooltip: { formatter: '{b}<br/>招生院校数: {c}', backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+        visualMap: { min: 0, max: Math.max(...data.map(d => d.value)) || 100, left: '5%', bottom: '10%', text: ['高', '低'], calculable: true, inRange: { color: ['#0a1c2e', '#1c3b5a', '#00d2ff', '#ffd700'] }, textStyle: { color: '#fff' } },
+        series: [{
+          type: 'map3D', name: '中国', map: 'china', regionHeight: 6,
+          itemStyle: { color: '#0b1e33', opacity: 1, borderWidth: 1.5, borderColor: '#00d2ff', shadowColor: 'rgba(0, 210, 255, 0.6)', shadowBlur: 20 },
+          emphasis: { itemStyle: { color: '#00d2ff' }, label: { show: true, color: '#fff' } },
+          light: { main: { color: '#fff', intensity: 1.5, shadow: true, alpha: 40, beta: 30 }, ambient: { color: '#00d2ff', intensity: 0.6 } },
+          viewControl: { alpha: 45, beta: 0, distance: 120, autoRotate: true, autoRotateSpeed: 5, zoomSensitivity: 2 },
+          data: data
+        }]
+      });
+    }
+
+    function render2DMap(data) {
+      mapChart.clear();
+      let fixedData = data.map(item => {
+          let mapName = item.name.replace('维吾尔自治区', '').replace('壮族自治区', '').replace('回族自治区', '').replace('自治区', '');
+          return { ...item, name: mapName };
+      });
+      let linesData = fixedData.map(item => {
+        let targetCoord = geoCoordMap[item.name];
+        if(targetCoord && item.name !== '云南') return { coords: [YUNNAN_COORD, targetCoord], value: item.value };
+      }).filter(Boolean);
+      let scatterData = fixedData.map(item => {
+        let coord = geoCoordMap[item.name];
+        if(coord) return { name: item.name, value: [...coord, item.value] };
+      }).filter(Boolean);
+
+      mapChart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}<br/>招生院校数: {c}', backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+        geo: {
+          map: 'china', roam: true, zoom: 1.2,
+          itemStyle: { areaColor: '#0a1c2e', borderColor: '#00d2ff', borderWidth: 1.2, shadowColor: 'rgba(0, 210, 255, 0.4)', shadowBlur: 20, shadowOffsetX: 0, shadowOffsetY: 15 },
+          emphasis: { itemStyle: { areaColor: '#153c5c' }, label: { show: true, color: '#fff' } }
+        },
+        series: [
+          { type: 'map', geoIndex: 0, data: fixedData },
+          { type: 'lines', zlevel: 1, effect: { show: true, period: 4, trailLength: 0.4, symbol: 'arrow', symbolSize: 6 }, lineStyle: { color: '#00d2ff', width: 1.2, opacity: 0.6, curveness: 0.3 }, data: linesData },
+          { type: 'effectScatter', coordinateSystem: 'geo', zlevel: 2, rippleEffect: { brushType: 'stroke', scale: 4 }, label: { show: true, position: 'right', formatter: '{b}', color: '#fff', fontSize: 10, textShadowColor: '#000', textShadowBlur: 2 }, symbolSize: function (val) { return Math.max(val[2] * 0.15, 5); }, itemStyle: { color: '#ffd700', shadowBlur: 10, shadowColor: '#ffd700' }, data: scatterData }
+        ],
+        visualMap: { min: 0, max: Math.max(...data.map(d => d.value)) || 100, left: '2%', bottom: '10%', text: ['高', '低'], calculable: true, inRange: { color: ['#0a1c2e', '#1c3b5a', '#00d2ff', '#ffd700'] }, textStyle: { color: '#fff' } }
+      });
+    }
+
+    document.getElementById('toggleMapBtn').addEventListener('click', function() {
+      is3D = !is3D; this.innerText = is3D ? '切换 2D 视图' : '切换 3D 视图';
+      if (is3D) { render3DMap(currentMapData); } else { render2DMap(currentMapData); }
+    });
+
+    // 渲染折线图
+    fetch('/api/trend').then(r => r.json()).then(data => {
+      trendChart.setOption({
+        tooltip: { trigger: 'axis' }, legend: { top: '0%', right: '5%', textStyle: { color: '#fff' }, icon: 'circle' },
+        grid: { left: '12%', right: '5%', bottom: '10%', top: '20%' },
+        xAxis: { type: 'category', data: data.map(d => d['年份']), ...axisStyle },
+        yAxis: { type: 'value', ...axisStyle },
+        series: [
+          { name: '最低分', type: 'line', smooth: true, data: data.map(d => d['最低分']), itemStyle: { color: '#00d2ff' }, areaStyle: { color: linearGradient('rgba(0, 210, 255, 0.4)', 'rgba(0, 210, 255, 0)') } },
+          { name: '平均分', type: 'line', smooth: true, data: data.map(d => d['平均分']), itemStyle: { color: '#ffd700' }, areaStyle: { color: linearGradient('rgba(255, 215, 0, 0.4)', 'rgba(255, 215, 0, 0)') } }
+        ]
+      });
+    });
+
+    function updateCharts(year) {
+      fetch(`/api/city_top?year=${year}`).then(r => r.json()).then(data => {
+        cityPieChart.setOption({
+          tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)', backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+          legend: { bottom: '0%', textStyle: { color: '#fff' }, icon: 'circle' },
+          color: ['#00d2ff', '#00f2fe', '#4facfe', '#a855f7', '#ffd700'],
+          series: [{
+            type: 'pie', radius: ['40%', '65%'], center: ['50%', '45%'],
+            data: data.map(d => ({ name: d['城市'], value: d['院校数'] })),
+            label: { color: '#fff', formatter: '{b}\n{c}' },
+            itemStyle: { borderRadius: 5, borderColor: '#060f1c', borderWidth: 2, shadowBlur: 10, shadowColor: 'rgba(0, 210, 255, 0.2)' }
+          }]
+        });
+      });
+
+      fetch(`/api/scatter?year=${year}`).then(r => r.json()).then(data => {
+        scatterChart.setOption({
+          tooltip: { formatter: function (params) { return `${params.data[2]}<br/>最低分: ${params.data[0]}<br/>平均分: ${params.data[1]}`; }, backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+          grid: { left: '12%', right: '10%', bottom: '15%', top: '10%' },
+          xAxis: { name: '最低分', type: 'value', ...axisStyle, nameTextStyle: { color: '#8899a6' } }, yAxis: { name: '平均分', type: 'value', ...axisStyle, nameTextStyle: { color: '#8899a6' } },
+          series: [{ type: 'scatter', symbolSize: 8, itemStyle: { color: new echarts.graphic.RadialGradient(0.5, 0.5, 0.8, [{ offset: 0, color: '#fff' }, { offset: 0.4, color: '#00d2ff' }, { offset: 1, color: 'rgba(0, 210, 255, 0)' }]), opacity: 0.9 }, data: data.map(d => [d['最低分'], d['平均分'], d['学校']]) }]
+        });
+      });
+
+      fetch(`/api/province_heatmap?year=${year}`).then(r => r.json()).then(data => {
+        heatmapChart.setOption({
+          tooltip: { position: 'top', formatter: function (params) { return `${data.xAxis[params.value[0]]} 省<br/>${data.yAxis[params.value[1]]} 分<br/>院校数: ${params.value[2]}`; }, backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+          grid: { left: '15%', right: '10%', bottom: '25%', top: '10%' },
+          xAxis: { type: 'category', data: data.xAxis, ...axisStyle },
+          yAxis: { type: 'category', data: data.yAxis, ...axisStyle },
+          visualMap: { min: 0, max: Math.max(...data.data.map(d => d[2])) || 10, calculable: true, orient: 'horizontal', left: 'center', bottom: '0%', inRange: { color: ['#0a1c2e', '#1c3b5a', '#00d2ff', '#ffd700'] }, textStyle: { color: '#fff' } },
+          series: [{ name: '院校密度', type: 'heatmap', data: data.data, itemStyle: { borderColor: '#060f1c', borderWidth: 2 } }]
+        });
+      });
+
+      fetch(`/api/top_schools?year=${year}`).then(r => r.json()).then(data => {
+        topSchoolsBarChart.setOption({
+          tooltip: { trigger: 'axis', backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+          grid: { left: '5%', right: '15%', bottom: '5%', top: '5%', containLabel: true },
+          xAxis: { type: 'value', ...axisStyle, splitLine: { show: false } },
+          yAxis: { type: 'category', data: data.map(d => d['学校']).reverse(), ...axisStyle, axisLabel: { color: '#fff', fontSize: 11, width: 80, overflow: 'truncate' } },
+          series: [{ type: 'bar', data: data.map(d => d['最低分']).reverse(), itemStyle: { color: linearGradientH('rgba(0, 210, 255, 0.1)', '#00d2ff'), borderRadius: [0, 20, 20, 0] }, barWidth: '50%' }]
+        });
+      });
+
+      fetch(`/api/province_top?year=${year}`).then(r => r.json()).then(data => {
+        provinceColumnChart.setOption({
+          tooltip: { trigger: 'axis', backgroundColor: 'rgba(11, 26, 42, 0.9)', borderColor: '#00d2ff', textStyle: { color: '#fff' } },
+          grid: { left: '10%', right: '5%', bottom: '20%', top: '15%' },
+          xAxis: { type: 'category', data: data.map(d => d['省份']), ...axisStyle, axisLabel: { interval: 0, rotate: 30 } },
+          yAxis: { type: 'value', ...axisStyle, splitLine: { show: false } },
+          series: [{ type: 'bar', data: data.map(d => d['院校数']), itemStyle: { color: linearGradient('#00d2ff', 'rgba(0, 210, 255, 0)'), borderRadius: [10, 10, 0, 0] }, barWidth: '40%' }]
+        });
+      });
+
+      // ====== 关键修复：直接从地图数据中提取 KPI 指标，不依赖后端 kpi 接口 ======
+      fetch(`/api/map_china?year=${year}`).then(r => r.json()).then(mapData => {
+        currentMapData = mapData;
+        if (is3D) { render3DMap(mapData); } else { render2DMap(mapData); }
+
+        // 1. 计算招生省份数
+        document.getElementById('kpi-provinces').innerText = mapData.length;
+
+        // 2. 计算院校总数 (汇总各省院校数)
+        let totalSchools = mapData.reduce((sum, item) => sum + item.value, 0);
+        document.getElementById('kpi-schools').innerText = totalSchools;
+
+        // 3. 计算最低分和平均分均值 (利用前面的 API 数据或内置推算)
+        // 为了不增加额外请求，我们直接用刚才获取的趋势数据里的最后一年数据来近似展示
+        fetch(`/api/trend`).then(r => r.json()).then(trendData => {
+            let currentYearData = trendData.find(d => d['年份'] == year);
+            if(currentYearData) {
+                document.getElementById('kpi-min').innerText = currentYearData['最低分'].toFixed(2);
+                document.getElementById('kpi-avg').innerText = currentYearData['平均分'].toFixed(2);
+            } else {
+                document.getElementById('kpi-min').innerText = "--";
+                document.getElementById('kpi-avg').innerText = "--";
+            }
+        });
+      });
+    }
+
+    document.getElementById('yearSelect').addEventListener('change', function(e) { updateCharts(e.target.value); });
+    updateCharts(2020);
+
+    window.addEventListener('resize', function() {
+        trendChart.resize(); cityPieChart.resize(); scatterChart.resize(); heatmapChart.resize();
+        mapChart.resize(); topSchoolsBarChart.resize(); provinceColumnChart.resize();
+    });
+  </script>
+</body>
+</html>
