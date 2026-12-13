@@ -1,13 +1,17 @@
 import os
 from flask import Flask, jsonify, request, render_template
 import pandas as pd
+import zipfile
 
 app = Flask(__name__)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CSV_PATH = os.path.join(BASE_DIR, 'data', '全国高考录取数据_2016-2020.csv')
+# CSV_PATH = os.path.join(BASE_DIR, 'data', '全国高考录取数据_2016-2020.csv')
 
 # 数据清洗
-df = pd.read_csv(CSV_PATH, encoding='utf-8-sig')
+ZIP_PATH = os.path.join(BASE_DIR, '全国高考录取数据_2016-2020.zip')
+with zipfile.ZipFile(ZIP_PATH) as z:
+    with z.open('全国高考录取数据_2016-2020.csv') as f:
+        df = pd.read_csv(f, encoding='utf-8-sig')
 df.columns = [c.strip() for c in df.columns]
 df['学校'] = df['学校'].astype(str).str.strip()
 df['学校省份'] = df['学校省份'].astype(str).str.strip()
@@ -104,4 +108,4 @@ def map_china():
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(host='0.0.0.0', port=10000)
